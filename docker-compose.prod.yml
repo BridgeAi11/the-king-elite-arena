@@ -1,0 +1,90 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: sfm_postgres_prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sports_facility}
+      POSTGRES_USER: ${POSTGRES_USER:-sfm_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in production env}
+    # PostgreSQL port 5432 is NOT exposed publicly on host interfaces in production.
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sfm_app} -d ${POSTGRES_DB:-sports_facility}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: sfm_backend_prod
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      API_V1_PREFIX: /api/v1
+      SECRET_KEY: ${SECRET_KEY:?Set a strong SECRET_KEY (>=32 random chars)}
+      JWT_ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-480}
+      AUTH_RATE_LIMIT_MAX_ATTEMPTS: ${AUTH_RATE_LIMIT_MAX_ATTEMPTS:-10}
+      AUTH_RATE_LIMIT_WINDOW_SECONDS: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:-60}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sfm_app}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-sports_facility}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set explicit production frontend origins}
+      BIOMETRIC_PROVIDER: ${BIOMETRIC_PROVIDER:-local_bridge}
+      BIOMETRIC_BRIDGE_URL: ${BIOMETRIC_BRIDGE_URL:-http://host.docker.internal:8090}
+      BIOMETRIC_BRIDGE_API_KEY: ${BIOMETRIC_BRIDGE_API_KEY:?Set non-default BIOMETRIC_BRIDGE_API_KEY}
+      NOTIFICATION_PROVIDER: ${NOTIFICATION_PROVIDER:-mock}
+      SMS_API_KEY: ${SMS_API_KEY:-}
+      WHATSAPP_API_KEY: ${WHATSAPP_API_KEY:-}
+      NOTIFICATION_SENDER_ID: ${NOTIFICATION_SENDER_ID:-KINGARENA}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+    ports:
+      - "${BACKEND_BIND_IP:-127.0.0.1}:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:?Set public backend HTTPS API base URL}
+    container_name: sfm_frontend_prod
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND_IP:-127.0.0.1}:${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  postgres_prod_data:
