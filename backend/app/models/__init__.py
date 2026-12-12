@@ -21,7 +21,13 @@ from app.models.session import (
     SessionExtension,
     SessionSequence,
 )
-from app.models.system import AuditLog, Notification, NotificationSetting, NotificationTemplate
+from app.models.system import (
+    AuditLog,
+    Notification,
+    NotificationSetting,
+    NotificationTemplate,
+    SystemBootstrapState,
+)
 from app.models.website import FacilityInfo, PublicEnquiry, SiteSetting
 
 __all__ = [
@@ -55,6 +61,7 @@ __all__ = [
     "NotificationTemplate",
     "NotificationSetting",
     "AuditLog",
+    "SystemBootstrapState",
     "SiteSetting",
     "FacilityInfo",
     "PublicEnquiry",

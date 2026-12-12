@@ -153,3 +153,18 @@ class AuditLog(UUIDPrimaryKeyMixin, Base):
         default=utcnow,
         index=True,
     )
+
+
+class SystemBootstrapState(UUIDPrimaryKeyMixin, Base):
+    """Persists one-time production bootstrap completion across restarts and workers."""
+
+    __tablename__ = "system_bootstrap_state"
+
+    bootstrap_key: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    completed_by_ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    details: Mapped[Dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=utcnow,
+    )

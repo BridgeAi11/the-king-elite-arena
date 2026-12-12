@@ -45,6 +45,7 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str = "dev-only-change-in-production-64-char-secret-key"
     AADHAAR_ENCRYPTION_KEY: Optional[str] = None
+    USER_BOOTSTRAP_SECRET: Optional[str] = None
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 480
 
