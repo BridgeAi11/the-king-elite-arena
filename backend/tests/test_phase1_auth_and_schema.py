@@ -49,6 +49,35 @@ def test_seed_is_idempotent(db_session: Session) -> None:
     assert second_run["created_sports"] == []
 
 
+def test_database_url_normalizes_render_schemes_to_psycopg3_and_preserves_sqlite() -> None:
+    from sqlalchemy import create_engine
+    from app.core.config import Settings, normalize_database_url
+
+    assert (
+        normalize_database_url("postgres://u:p@db.render.internal:5432/app")
+        == "postgresql+psycopg://u:p@db.render.internal:5432/app"
+    )
+    assert (
+        normalize_database_url("postgresql://u:p@db.render.internal:5432/app")
+        == "postgresql+psycopg://u:p@db.render.internal:5432/app"
+    )
+    assert (
+        normalize_database_url("postgresql+psycopg2://u:p@db.render.internal:5432/app")
+        == "postgresql+psycopg://u:p@db.render.internal:5432/app"
+    )
+    assert (
+        normalize_database_url("postgresql+psycopg://u:p@db.render.internal:5432/app")
+        == "postgresql+psycopg://u:p@db.render.internal:5432/app"
+    )
+    assert normalize_database_url("sqlite:///./local.db") == "sqlite:///./local.db"
+
+    render_settings = Settings(DATABASE_URL="postgresql://u:p@localhost:5432/sports_facility")
+    assert render_settings.DATABASE_URL == "postgresql+psycopg://u:p@localhost:5432/sports_facility"
+    eng = create_engine(render_settings.DATABASE_URL)
+    assert eng.dialect.driver == "psycopg"
+    eng.dispose()
+
+
 def test_health_endpoint(client) -> None:
     response = client.get("/api/v1/health")
     assert response.status_code == 200

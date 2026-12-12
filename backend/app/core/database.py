@@ -3,10 +3,12 @@ from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import settings
+from app.core.config import normalize_database_url, settings
+
+database_url = normalize_database_url(settings.DATABASE_URL)
 
 engine_kwargs = {"pool_pre_ping": True, "future": True}
-if not settings.DATABASE_URL.startswith("sqlite"):
+if not database_url.startswith("sqlite"):
     engine_kwargs.update(
         {
             "pool_size": 10,
@@ -15,7 +17,7 @@ if not settings.DATABASE_URL.startswith("sqlite"):
         }
     )
 
-engine = create_engine(settings.DATABASE_URL, **engine_kwargs)
+engine = create_engine(database_url, **engine_kwargs)
 
 SessionLocal = sessionmaker(
     autocommit=False,

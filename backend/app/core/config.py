@@ -14,6 +14,21 @@ DEFAULT_CORS_ORIGINS: List[str] = [
 ]
 
 
+def normalize_database_url(raw_url: str) -> str:
+    """
+    Ensure PostgreSQL connection strings explicitly use Psycopg 3 (postgresql+psycopg://)
+    rather than SQLAlchemy's default psycopg2 dialect, while preserving SQLite and other URLs.
+    """
+    url = (raw_url or "").strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    if url.startswith("postgresql+psycopg2://"):
+        return "postgresql+psycopg://" + url[len("postgresql+psycopg2://") :]
+    return url
+
+
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
 
@@ -55,6 +70,13 @@ class Settings(BaseSettings):
     SMS_API_KEY: str = "dev-mock-sms-key"
     WHATSAPP_API_KEY: str = "dev-mock-whatsapp-key"
     NOTIFICATION_SENDER_ID: str = "KINGARENA"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def normalize_postgres_driver(cls, value: object) -> str:
+        if isinstance(value, str):
+            return normalize_database_url(value)
+        return str(value)
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
