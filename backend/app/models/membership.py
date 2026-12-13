@@ -30,6 +30,7 @@ class MembershipPlan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("price >= 0", name="plan_price_non_negative"),
         CheckConstraint("validity_days > 0", name="plan_validity_days_positive"),
         CheckConstraint("included_minutes > 0", name="plan_included_minutes_positive"),
+        CheckConstraint("grace_minutes >= 0", name="plan_grace_minutes_non_negative"),
         CheckConstraint("additional_hour_rate >= 0", name="plan_additional_hour_rate_non_negative"),
     )
 
@@ -43,6 +44,7 @@ class MembershipPlan(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     validity_days: Mapped[int] = mapped_column(Integer, nullable=False)
     included_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    grace_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     additional_hour_rate: Mapped[Decimal] = mapped_column(
         Numeric(10, 2),
         nullable=False,
@@ -76,6 +78,16 @@ class CustomerMembership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("reserved_seconds >= 0", name="membership_reserved_secs_non_negative"),
         CheckConstraint("consumed_seconds >= 0", name="membership_consumed_secs_non_negative"),
         CheckConstraint("remaining_seconds >= 0", name="membership_remaining_secs_non_negative"),
+        CheckConstraint("grace_total_minutes >= 0", name="membership_grace_total_mins_non_negative"),
+        CheckConstraint("grace_consumed_minutes >= 0", name="membership_grace_consumed_mins_non_negative"),
+        CheckConstraint("grace_remaining_minutes >= 0", name="membership_grace_remaining_mins_non_negative"),
+        CheckConstraint("grace_total_seconds >= 0", name="membership_grace_total_secs_non_negative"),
+        CheckConstraint("grace_consumed_seconds >= 0", name="membership_grace_consumed_secs_non_negative"),
+        CheckConstraint("grace_remaining_seconds >= 0", name="membership_grace_remaining_secs_non_negative"),
+        CheckConstraint(
+            "grace_remaining_seconds + grace_consumed_seconds = grace_total_seconds",
+            name="membership_grace_seconds_balance_invariant",
+        ),
         CheckConstraint("plan_price_snapshot >= 0", name="membership_price_snapshot_non_negative"),
         CheckConstraint(
             "remaining_minutes + consumed_minutes + reserved_minutes = total_minutes",
@@ -125,6 +137,12 @@ class CustomerMembership(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     reserved_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     consumed_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     remaining_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    grace_total_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_consumed_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_remaining_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_total_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_consumed_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_remaining_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     purchase_date: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -157,13 +175,15 @@ class MembershipTransaction(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "membership_transactions"
     __table_args__ = (
         CheckConstraint(
-            "transaction_type IN ('CREDIT_PURCHASE', 'CREDIT_RENEWAL', 'RESERVE', 'RELEASE', 'DEDUCT_SESSION', 'DEDUCT_OVERTIME', 'MANUAL_ADJUSTMENT', 'EXPIRY_FORFEIT')",
+            "transaction_type IN ('CREDIT_PURCHASE', 'CREDIT_RENEWAL', 'CREDIT_GRACE', 'RESERVE', 'RELEASE', 'DEDUCT_SESSION', 'DEDUCT_GRACE', 'DEDUCT_OVERTIME', 'MANUAL_ADJUSTMENT', 'EXPIRY_FORFEIT')",
             name="membership_tx_type_valid",
         ),
         CheckConstraint("balance_before_minutes >= 0", name="tx_balance_before_non_negative"),
         CheckConstraint("balance_after_minutes >= 0", name="tx_balance_after_non_negative"),
         CheckConstraint("balance_before_seconds >= 0", name="tx_balance_before_secs_non_negative"),
         CheckConstraint("balance_after_seconds >= 0", name="tx_balance_after_secs_non_negative"),
+        CheckConstraint("grace_balance_before_seconds >= 0", name="tx_grace_balance_before_secs_non_negative"),
+        CheckConstraint("grace_balance_after_seconds >= 0", name="tx_grace_balance_after_secs_non_negative"),
         Index(
             "uq_membership_tx_session_deduct",
             "customer_membership_id",
@@ -175,6 +195,19 @@ class MembershipTransaction(UUIDPrimaryKeyMixin, Base):
             ),
             sqlite_where=text(
                 "playing_session_id IS NOT NULL AND transaction_type = 'DEDUCT_SESSION'"
+            ),
+        ),
+        Index(
+            "uq_membership_tx_grace_deduct",
+            "customer_membership_id",
+            "playing_session_id",
+            "transaction_type",
+            unique=True,
+            postgresql_where=text(
+                "playing_session_id IS NOT NULL AND transaction_type = 'DEDUCT_GRACE'"
+            ),
+            sqlite_where=text(
+                "playing_session_id IS NOT NULL AND transaction_type = 'DEDUCT_GRACE'"
             ),
         ),
     )
@@ -198,6 +231,10 @@ class MembershipTransaction(UUIDPrimaryKeyMixin, Base):
     seconds_delta: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     balance_before_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     balance_after_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    actual_seconds_delta: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_seconds_delta: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_balance_before_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    grace_balance_after_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_by: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid(as_uuid=True),

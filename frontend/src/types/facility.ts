@@ -89,6 +89,12 @@ export interface CustomerHistoryResponse {
     consumed_seconds?: number;
     remaining_seconds?: number;
     remaining_hours_display?: string;
+    grace_total_seconds?: number;
+    grace_consumed_seconds?: number;
+    grace_remaining_seconds?: number;
+    grace_remaining_hours_display?: string;
+    total_remaining_seconds?: number;
+    total_remaining_hours_display?: string;
     start_date: string;
     expiry_date: string;
     status: string;

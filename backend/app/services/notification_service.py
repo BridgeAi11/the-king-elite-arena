@@ -480,9 +480,10 @@ class NotificationService:
         skipped = 0
 
         for m in active_memberships:
-            hrs = m.remaining_seconds // 3600
-            mins = (m.remaining_seconds % 3600) // 60
-            secs = m.remaining_seconds % 60
+            total_rem_secs = m.remaining_seconds + (m.grace_remaining_seconds or 0)
+            hrs = total_rem_secs // 3600
+            mins = (total_rem_secs % 3600) // 60
+            secs = total_rem_secs % 60
             rem_hrs = f"{hrs}h {mins}m {secs}s" if secs else f"{hrs}h {mins}m"
             variables = {
                 "customer_name": m.customer.full_name,
@@ -508,8 +509,8 @@ class NotificationService:
                 else:
                     skipped += 1
 
-            if 0 < m.remaining_seconds <= cfg.low_balance_threshold_minutes * 60:
-                prefix = f"low_balance:{m.id}:{m.remaining_seconds}"
+            if 0 < total_rem_secs <= cfg.low_balance_threshold_minutes * 60:
+                prefix = f"low_balance:{m.id}:{total_rem_secs}"
                 sent = self.dispatch_event_channels(
                     event_type="MEMBERSHIP_LOW_BALANCE",
                     customer_id=m.customer_id,

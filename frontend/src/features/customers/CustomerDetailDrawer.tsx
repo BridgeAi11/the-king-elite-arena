@@ -239,8 +239,17 @@ export function CustomerDetailDrawer({ customerId, onClose }: CustomerDetailDraw
                                 {m.sport_name ? ` · ${m.sport_name}` : ""}
                               </p>
                               <p className="mt-0.5 font-semibold text-emerald-700">
-                                {m.remaining_hours_display || formatMinutesAsHours(m.remaining_minutes)} left
+                                {m.total_remaining_hours_display ||
+                                  m.remaining_hours_display ||
+                                  formatMinutesAsHours(m.remaining_minutes)}{" "}
+                                left
                               </p>
+                              {(m.grace_total_seconds ?? 0) > 0 ? (
+                                <p className="text-[11px] text-zinc-500">
+                                  Actual: {m.remaining_hours_display || formatMinutesAsHours(m.remaining_minutes)} &middot; Grace:{" "}
+                                  {m.grace_remaining_hours_display ?? "0m"}
+                                </p>
+                              ) : null}
                             </div>
                             <StatusBadge label={m.status} tone="indigo" />
                           </div>

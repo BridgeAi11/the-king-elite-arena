@@ -7,6 +7,10 @@ export interface MembershipPlan {
   validity_days: number;
   included_minutes: number;
   included_hours: string;
+  grace_minutes: number;
+  grace_hours: string;
+  total_available_minutes: number;
+  total_available_hours: string;
   additional_hour_rate: string;
   is_active: boolean;
   description: string | null;
@@ -24,6 +28,7 @@ export interface MembershipPlanPayload {
   price: number;
   validity_days: number;
   included_hours: number;
+  grace_hours: number;
   additional_hour_rate: number;
   description?: string;
   benefits?: string[];
@@ -44,6 +49,11 @@ export interface MembershipTransaction {
   seconds_delta?: number;
   balance_before_seconds?: number;
   balance_after_seconds?: number;
+  balance_category?: "ACTUAL" | "GRACE";
+  actual_seconds_delta?: number;
+  grace_seconds_delta?: number;
+  grace_balance_before_seconds?: number;
+  grace_balance_after_seconds?: number;
   duration_display?: string | null;
   notes: string | null;
   created_at: string;
@@ -75,6 +85,17 @@ export interface CustomerMembership {
   reserved_seconds?: number;
   consumed_seconds?: number;
   remaining_seconds?: number;
+  grace_total_minutes?: number;
+  grace_consumed_minutes?: number;
+  grace_remaining_minutes?: number;
+  grace_total_seconds?: number;
+  grace_consumed_seconds?: number;
+  grace_remaining_seconds?: number;
+  grace_remaining_hours_display?: string;
+  total_available_minutes?: number;
+  total_available_seconds?: number;
+  total_remaining_seconds?: number;
+  total_remaining_hours_display?: string;
   consumed_minutes_decimal?: string;
   remaining_minutes_decimal?: string;
   remaining_hours_display: string;

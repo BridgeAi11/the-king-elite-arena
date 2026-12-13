@@ -72,6 +72,10 @@ export interface PublicMembershipPlan {
   validity_days: number;
   included_minutes: number;
   included_hours: number;
+  grace_minutes: number;
+  grace_hours: number;
+  total_available_minutes: number;
+  total_available_hours: number;
   additional_hour_rate: string;
   description: string | null;
   benefits: string[];

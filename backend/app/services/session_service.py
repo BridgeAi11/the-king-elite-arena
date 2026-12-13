@@ -90,7 +90,11 @@ class SessionService:
                 ot_secs = (session.overtime_minutes or 0) * 60
                 return elapsed_seconds, 0, ot_secs
             ms = self._get_linked_membership(session)
-            wallet_secs = ms.remaining_seconds if ms is not None else 0
+            wallet_secs = (
+                (ms.remaining_seconds + (ms.grace_remaining_seconds or 0))
+                if ms is not None
+                else 0
+            )
             remaining_seconds = max(0, wallet_secs - elapsed_seconds)
             overtime_seconds = max(0, elapsed_seconds - wallet_secs)
             return elapsed_seconds, remaining_seconds, overtime_seconds
@@ -198,23 +202,38 @@ class SessionService:
         membership_remaining_seconds: Optional[int] = None
         membership_remaining_display: Optional[str] = None
         membership_deducted_seconds: Optional[int] = None
+        membership_actual_deducted_seconds: Optional[int] = None
+        membership_grace_deducted_seconds: Optional[int] = None
         if ms is not None:
             membership_plan_name = ms.plan_name_snapshot or (ms.plan.name if ms.plan else "Membership")
+            wallet_total_rem = ms.remaining_seconds + (ms.grace_remaining_seconds or 0)
             if session.session_status in ("COMPLETED", "CANCELLED"):
-                membership_remaining_seconds = ms.remaining_seconds
-                tx = self.db.scalar(
-                    select(MembershipTransaction).where(
-                        MembershipTransaction.customer_membership_id == ms.id,
-                        MembershipTransaction.playing_session_id == session.id,
-                        MembershipTransaction.transaction_type == "DEDUCT_SESSION",
-                    )
+                membership_remaining_seconds = wallet_total_rem
+                txs = list(
+                    self.db.scalars(
+                        select(MembershipTransaction).where(
+                            MembershipTransaction.customer_membership_id == ms.id,
+                            MembershipTransaction.playing_session_id == session.id,
+                            MembershipTransaction.transaction_type.in_(["DEDUCT_SESSION", "DEDUCT_GRACE"]),
+                        )
+                    ).all()
                 )
-                if tx is not None:
-                    membership_deducted_seconds = abs(
-                        tx.seconds_delta if tx.seconds_delta != 0 else tx.minutes_delta * 60
+                if txs:
+                    actual_ded = sum(
+                        abs(tx.actual_seconds_delta if tx.actual_seconds_delta != 0 else (tx.seconds_delta if tx.seconds_delta != 0 else tx.minutes_delta * 60))
+                        for tx in txs
+                        if tx.transaction_type == "DEDUCT_SESSION"
                     )
+                    grace_ded = sum(
+                        abs(tx.grace_seconds_delta if tx.grace_seconds_delta != 0 else tx.seconds_delta)
+                        for tx in txs
+                        if tx.transaction_type == "DEDUCT_GRACE"
+                    )
+                    membership_actual_deducted_seconds = actual_ded
+                    membership_grace_deducted_seconds = grace_ded
+                    membership_deducted_seconds = actual_ded + grace_ded
             else:
-                membership_remaining_seconds = max(0, ms.remaining_seconds - elapsed_seconds)
+                membership_remaining_seconds = max(0, wallet_total_rem - elapsed_seconds)
             membership_remaining_display = format_seconds_display(membership_remaining_seconds)
 
         return SessionRead(
@@ -234,6 +253,8 @@ class SessionService:
             membership_remaining_seconds=membership_remaining_seconds,
             membership_remaining_display=membership_remaining_display,
             membership_deducted_seconds=membership_deducted_seconds,
+            membership_actual_deducted_seconds=membership_actual_deducted_seconds,
+            membership_grace_deducted_seconds=membership_grace_deducted_seconds,
             sport_id=session.sport_id,
             sport_name=session.sport.name,
             check_in_at=_as_utc(session.check_in_at),
@@ -637,7 +658,14 @@ class SessionService:
                 )
                 # Satisfy DB allowed_minutes > 0 constraint for walk-in memberships without assigning full wallet as booking time;
                 # API/timer treat customer_membership_id without booking_participant_id as MEMBERSHIP_OPEN.
-                remaining_whole_mins = max(1, linked_membership.remaining_seconds // 60)
+                remaining_whole_mins = max(
+                    1,
+                    (
+                        linked_membership.remaining_seconds
+                        + (linked_membership.grace_remaining_seconds or 0)
+                    )
+                    // 60,
+                )
                 allowed_minutes = (
                     participant.allocated_minutes
                     if participant is not None
@@ -1076,15 +1104,18 @@ class SessionService:
             )
             ms_after = self.db.get(CustomerMembership, session.customer_membership_id)
             if ms_after is not None:
-                before_secs = ms_after.remaining_seconds + deducted_seconds
+                after_total_secs = ms_after.remaining_seconds + (ms_after.grace_remaining_seconds or 0)
+                before_secs = after_total_secs + deducted_seconds
                 membership_balance_change = {
                     "customer_membership_id": str(ms_after.id),
                     "deducted_seconds": deducted_seconds,
                     "balance_before_seconds": before_secs,
-                    "balance_after_seconds": ms_after.remaining_seconds,
+                    "balance_after_seconds": after_total_secs,
+                    "actual_remaining_seconds": ms_after.remaining_seconds,
+                    "grace_remaining_seconds": ms_after.grace_remaining_seconds,
                     "deducted_minutes": deducted_seconds // 60,
                     "balance_before_minutes": before_secs // 60,
-                    "balance_after_minutes": ms_after.remaining_minutes,
+                    "balance_after_minutes": after_total_secs // 60,
                     "membership_status": ms_after.status,
                 }
             overtime_minutes = math.ceil(uncovered_seconds / 60) if uncovered_seconds > 0 else 0
@@ -1441,7 +1472,8 @@ class SessionService:
                 session.consumed_minutes = math.ceil(total_secs / 60)
                 if session.customer_membership_id is not None and session.booking_participant_id is None:
                     ms = self._get_linked_membership(session)
-                    ot_secs = max(0, total_secs - (ms.remaining_seconds if ms else 0))
+                    wallet_rem = (ms.remaining_seconds + (ms.grace_remaining_seconds or 0)) if ms else 0
+                    ot_secs = max(0, total_secs - wallet_rem)
                 elif session.allowed_minutes > 0:
                     ot_secs = max(0, total_secs - session.allowed_minutes * 60)
                 else:
@@ -1467,7 +1499,8 @@ class SessionService:
             session.consumed_minutes = math.ceil(total_secs / 60)
             if session.customer_membership_id is not None and session.booking_participant_id is None:
                 ms = self._get_linked_membership(session)
-                ot_secs = max(0, total_secs - (ms.remaining_seconds if ms else 0))
+                wallet_rem = (ms.remaining_seconds + (ms.grace_remaining_seconds or 0)) if ms else 0
+                ot_secs = max(0, total_secs - wallet_rem)
             elif session.allowed_minutes > 0:
                 ot_secs = max(0, total_secs - session.allowed_minutes * 60)
             else:

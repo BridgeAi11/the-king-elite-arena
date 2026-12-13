@@ -99,6 +99,8 @@ class SessionRead(BaseModel):
     membership_remaining_seconds: Optional[int] = None
     membership_remaining_display: Optional[str] = None
     membership_deducted_seconds: Optional[int] = None
+    membership_actual_deducted_seconds: Optional[int] = None
+    membership_grace_deducted_seconds: Optional[int] = None
     sport_id: uuid.UUID
     sport_name: str
     check_in_at: datetime

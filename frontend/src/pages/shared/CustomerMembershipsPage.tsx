@@ -182,7 +182,10 @@ function AssignMembershipModal({
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name} ({p.sport_name}) — {formatCurrency(p.price)} / {Number(p.included_hours)}h
+                  {p.name} ({p.sport_name}) — {formatCurrency(p.price)} / {Number(p.included_hours)}h actual
+                  {Number(p.grace_hours ?? 0) > 0
+                    ? ` + ${Number(p.grace_hours)}h grace (${Number(p.total_available_hours)}h total)`
+                    : ""}
                 </option>
               ))}
             </Select>
@@ -464,9 +467,14 @@ export function CustomerMembershipsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <div className="font-bold text-emerald-700">{m.remaining_hours_display}</div>
+                      <div className="font-bold text-emerald-700">
+                        {m.total_remaining_hours_display ?? m.remaining_hours_display}
+                      </div>
                       <div className="text-xs text-zinc-500">
-                        {m.remaining_minutes_decimal ?? m.remaining_minutes} / {m.total_minutes} mins
+                        Actual: {m.remaining_hours_display}
+                        {(m.grace_total_seconds ?? 0) > 0
+                          ? ` · Grace: ${m.grace_remaining_hours_display ?? "0m"}`
+                          : ""}
                       </div>
                     </td>
                     <td className="px-4 py-3.5 text-xs text-[#525252]">{formatDate(m.expiry_date)}</td>

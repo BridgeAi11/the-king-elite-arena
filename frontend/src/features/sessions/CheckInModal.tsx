@@ -188,7 +188,9 @@ export function CheckInModal({
         (m) =>
           m.customer_id === selectedParticipantObj.customerId &&
           m.sport_id === selectedParticipantObj.sportId &&
-          (m.remaining_seconds ?? m.remaining_minutes * 60) > 0
+          (m.total_remaining_seconds ??
+            (m.remaining_seconds ?? m.remaining_minutes * 60) +
+              (m.grace_remaining_seconds ?? 0)) > 0
       )
     : [];
 
@@ -670,7 +672,7 @@ export function CheckInModal({
                 >
                   {matchingParticipantMemberships.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.plan_name} ({m.remaining_hours_display} remaining)
+                      {m.plan_name} ({m.total_remaining_hours_display ?? m.remaining_hours_display} remaining)
                     </option>
                   ))}
                 </Select>
@@ -715,7 +717,7 @@ export function CheckInModal({
                         </div>
                       </div>
                       <span className="font-semibold text-emerald-700">
-                        {m.remaining_hours_display}
+                        {m.total_remaining_hours_display ?? m.remaining_hours_display}
                       </span>
                     </label>
                   );

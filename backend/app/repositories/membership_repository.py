@@ -110,7 +110,7 @@ class MembershipRepository:
                 CustomerMembership.sport_id == sport_id,
                 CustomerMembership.status == "ACTIVE",
                 CustomerMembership.payment_status == "PAID",
-                CustomerMembership.remaining_seconds > 0,
+                (CustomerMembership.remaining_seconds + CustomerMembership.grace_remaining_seconds) > 0,
             )
             .order_by(CustomerMembership.expiry_date.asc(), CustomerMembership.created_at.asc())
         )
@@ -125,7 +125,7 @@ class MembershipRepository:
             select(MembershipTransaction.id).where(
                 MembershipTransaction.customer_membership_id == customer_membership_id,
                 MembershipTransaction.playing_session_id == playing_session_id,
-                MembershipTransaction.transaction_type == "DEDUCT_SESSION",
+                MembershipTransaction.transaction_type.in_(["DEDUCT_SESSION", "DEDUCT_GRACE"]),
             )
         )
         return existing is not None

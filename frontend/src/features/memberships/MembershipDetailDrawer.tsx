@@ -73,26 +73,54 @@ export function MembershipDetailDrawer({ membershipId, onClose }: MembershipDeta
                   </div>
                 </div>
 
-                <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl bg-white p-3.5 text-center text-xs">
-                  <div>
-                    <p className="text-zinc-500">Allocated</p>
-                    <p className="mt-0.5 text-sm font-bold text-[#171717]">
-                      {formatMinutesAsHours(m.total_minutes)}
-                    </p>
+                <div className="mt-4 space-y-2.5">
+                  <div className="grid grid-cols-3 gap-3 rounded-xl bg-white p-3.5 text-center text-xs">
+                    <div>
+                      <p className="text-zinc-500">Actual Hours</p>
+                      <p className="mt-0.5 text-sm font-bold text-[#171717]">
+                        {formatMinutesAsHours(m.total_minutes)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        Left: {m.remaining_hours_display}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">Grace Hours</p>
+                      <p className="mt-0.5 text-sm font-bold text-amber-700">
+                        {formatMinutesAsHours(m.grace_total_minutes ?? 0)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        Left: {m.grace_remaining_hours_display ?? "0m"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">Total Available</p>
+                      <p className="mt-0.5 text-sm font-bold text-emerald-700">
+                        {formatMinutesAsHours(m.total_available_minutes ?? m.total_minutes)}
+                      </p>
+                      <p className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                        Left: {m.total_remaining_hours_display ?? m.remaining_hours_display}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-zinc-500">Used</p>
-                    <p className="mt-0.5 text-sm font-bold text-[#171717]">
-                      {typeof m.consumed_seconds === "number" && m.consumed_seconds % 60 !== 0
-                        ? formatHMS(m.consumed_seconds)
-                        : formatMinutesAsHours(m.consumed_minutes)}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500">Remaining</p>
-                    <p className="mt-0.5 text-sm font-bold text-emerald-700">
-                      {m.remaining_hours_display}
-                    </p>
+
+                  <div className="grid grid-cols-2 gap-3 rounded-xl bg-white p-3 text-center text-xs">
+                    <div>
+                      <p className="text-zinc-500">Actual Used</p>
+                      <p className="mt-0.5 font-bold text-[#171717]">
+                        {typeof m.consumed_seconds === "number" && m.consumed_seconds % 60 !== 0
+                          ? formatHMS(m.consumed_seconds)
+                          : formatMinutesAsHours(m.consumed_minutes)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-zinc-500">Grace Used</p>
+                      <p className="mt-0.5 font-bold text-amber-700">
+                        {typeof m.grace_consumed_seconds === "number" && m.grace_consumed_seconds % 60 !== 0
+                          ? formatHMS(m.grace_consumed_seconds)
+                          : formatMinutesAsHours(m.grace_consumed_minutes ?? 0)}
+                      </p>
+                    </div>
                   </div>
                 </div>
 
@@ -121,33 +149,48 @@ export function MembershipDetailDrawer({ membershipId, onClose }: MembershipDeta
                   </p>
                 ) : (
                   <div className="space-y-2">
-                    {m.transactions.map((tx) => (
-                      <div key={tx.id} className="rounded-xl border border-[#E5E7EB] p-3 text-xs">
-                        <div className="flex items-center justify-between">
-                          <StatusBadge
-                            label={tx.transaction_type}
-                            tone={(tx.seconds_delta ?? tx.minutes_delta) >= 0 ? "success" : "indigo"}
-                          />
-                          <span className="font-mono font-bold text-[#171717]">
-                            {tx.duration_display
-                              ? tx.duration_display
-                              : tx.minutes_delta >= 0
-                                ? `+${tx.minutes_delta} mins`
-                                : `${tx.minutes_delta} mins`}
-                          </span>
+                    {m.transactions.map((tx) => {
+                      const isGraceTx =
+                        tx.balance_category === "GRACE" ||
+                        tx.transaction_type === "CREDIT_GRACE" ||
+                        tx.transaction_type === "DEDUCT_GRACE";
+                      const beforeSecs = isGraceTx
+                        ? (tx.grace_balance_before_seconds ?? 0)
+                        : tx.balance_before_seconds;
+                      const afterSecs = isGraceTx
+                        ? (tx.grace_balance_after_seconds ?? 0)
+                        : tx.balance_after_seconds;
+                      return (
+                        <div key={tx.id} className="rounded-xl border border-[#E5E7EB] p-3 text-xs">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-1.5">
+                              <StatusBadge
+                                label={tx.transaction_type}
+                                tone={(tx.seconds_delta ?? tx.minutes_delta) >= 0 ? "success" : isGraceTx ? "amber" : "indigo"}
+                              />
+                              <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-zinc-600">
+                                {isGraceTx ? "Grace Hours" : "Actual Hours"}
+                              </span>
+                            </div>
+                            <span className="font-mono font-bold text-[#171717]">
+                              {tx.duration_display
+                                ? tx.duration_display
+                                : tx.minutes_delta >= 0
+                                  ? `+${tx.minutes_delta} mins`
+                                  : `${tx.minutes_delta} mins`}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[#525252]">
+                            {isGraceTx ? "Grace Balance:" : "Actual Balance:"}{" "}
+                            {typeof beforeSecs === "number" && typeof afterSecs === "number"
+                              ? `${formatHMS(beforeSecs)} → ${formatHMS(afterSecs)}`
+                              : `${tx.balance_before_minutes}m → ${tx.balance_after_minutes}m`}{" "}
+                            &middot; {formatDateTime(tx.created_at)}
+                          </p>
+                          {tx.notes ? <p className="mt-1 text-zinc-500">{tx.notes}</p> : null}
                         </div>
-                        <p className="mt-1.5 text-[#525252]">
-                          Balance:{" "}
-                          {typeof tx.balance_before_seconds === "number" &&
-                          typeof tx.balance_after_seconds === "number" &&
-                          (tx.balance_before_seconds % 60 !== 0 || tx.balance_after_seconds % 60 !== 0)
-                            ? `${formatHMS(tx.balance_before_seconds)} → ${formatHMS(tx.balance_after_seconds)}`
-                            : `${tx.balance_before_minutes}m → ${tx.balance_after_minutes}m`}{" "}
-                          &middot; {formatDateTime(tx.created_at)}
-                        </p>
-                        {tx.notes ? <p className="mt-1 text-zinc-500">{tx.notes}</p> : null}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

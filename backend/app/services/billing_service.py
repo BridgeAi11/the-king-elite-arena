@@ -245,7 +245,34 @@ class BillingService:
                                     seconds_delta=mem.total_seconds,
                                     balance_before_seconds=0,
                                     balance_after_seconds=mem.remaining_seconds,
+                                    actual_seconds_delta=mem.total_seconds,
+                                    grace_seconds_delta=0,
+                                    grace_balance_before_seconds=0,
+                                    grace_balance_after_seconds=0,
                                     notes=f"Activated after payment verification ({payment.receipt_number})",
+                                    created_by=actor.id,
+                                    created_at=now_utc,
+                                )
+                            )
+                        has_grace_credit = any(
+                            tx.transaction_type == "CREDIT_GRACE" for tx in mem.transactions
+                        )
+                        if (mem.grace_total_seconds or 0) > 0 and not has_grace_credit:
+                            self.db.add(
+                                MembershipTransaction(
+                                    customer_membership_id=mem.id,
+                                    transaction_type="CREDIT_GRACE",
+                                    minutes_delta=0,
+                                    balance_before_minutes=mem.remaining_minutes,
+                                    balance_after_minutes=mem.remaining_minutes,
+                                    seconds_delta=mem.grace_total_seconds,
+                                    balance_before_seconds=mem.remaining_seconds,
+                                    balance_after_seconds=mem.remaining_seconds,
+                                    actual_seconds_delta=0,
+                                    grace_seconds_delta=mem.grace_total_seconds,
+                                    grace_balance_before_seconds=0,
+                                    grace_balance_after_seconds=mem.grace_remaining_seconds,
+                                    notes=f"Additional complimentary grace hours activated ({payment.receipt_number})",
                                     created_by=actor.id,
                                     created_at=now_utc,
                                 )
@@ -652,7 +679,10 @@ class BillingService:
                     if payment.customer_membership_id:
                         mem_obj = self.membership_repo.get_membership_by_id(payment.customer_membership_id)
                         if mem_obj and mem_obj.status == "ACTIVE":
-                            rem_hrs = f"{mem_obj.remaining_minutes // 60}h {mem_obj.remaining_minutes % 60}m"
+                            total_rem_mins = (
+                                mem_obj.remaining_seconds + (mem_obj.grace_remaining_seconds or 0)
+                            ) // 60
+                            rem_hrs = f"{total_rem_mins // 60}h {total_rem_mins % 60}m"
                             NotificationService(self.db).dispatch_event_channels(
                                 event_type="MEMBERSHIP_PURCHASE",
                                 customer_id=cust_obj.id,

@@ -100,6 +100,10 @@ class PublicMembershipPlanRead(BaseModel):
     validity_days: int
     included_minutes: int
     included_hours: Decimal
+    grace_minutes: int = 0
+    grace_hours: Decimal = Decimal("0.00")
+    total_available_minutes: int = 0
+    total_available_hours: Decimal = Decimal("0.00")
     additional_hour_rate: Decimal
     description: Optional[str] = None
     benefits: List[str] = Field(default_factory=list)

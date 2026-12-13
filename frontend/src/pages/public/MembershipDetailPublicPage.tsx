@@ -74,7 +74,7 @@ export function MembershipDetailPublicPage() {
               </div>
 
               <div className="p-6 sm:p-8">
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase text-zinc-500">
                       <Calendar className="h-4 w-4 text-[#E52424]" />
@@ -87,10 +87,28 @@ export function MembershipDetailPublicPage() {
                   <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
                     <div className="flex items-center gap-2 text-xs font-bold uppercase text-zinc-500">
                       <Clock className="h-4 w-4 text-[#E52424]" />
-                      Included Playing Hours
+                      Actual Hours
                     </div>
                     <p className="mt-2 text-lg font-extrabold text-[#171717]">
                       {Number(plan.included_hours)} Hours
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase text-zinc-500">
+                      <Clock className="h-4 w-4 text-[#D4AF37]" />
+                      Grace Hours
+                    </div>
+                    <p className="mt-2 text-lg font-extrabold text-[#E52424]">
+                      +{Number(plan.grace_hours ?? 0)} Hours
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase text-zinc-500">
+                      <Clock className="h-4 w-4 text-emerald-600" />
+                      Total Available
+                    </div>
+                    <p className="mt-2 text-lg font-extrabold text-[#171717]">
+                      {Number(plan.total_available_hours ?? plan.included_hours)} Hours
                     </p>
                   </div>
                 </div>

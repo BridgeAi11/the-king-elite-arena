@@ -13,6 +13,8 @@ class MembershipPlanCreate(BaseModel):
     validity_days: int = Field(..., gt=0, le=3650)
     included_hours: Optional[Decimal] = Field(default=None, gt=0)
     included_minutes: Optional[int] = Field(default=None, gt=0)
+    grace_hours: Optional[Decimal] = Field(default=None, ge=0)
+    grace_minutes: Optional[int] = Field(default=None, ge=0)
     additional_hour_rate: Decimal = Field(default=Decimal("0.00"), ge=0)
     description: Optional[str] = Field(default=None, max_length=1000)
     is_active: bool = True
@@ -29,6 +31,12 @@ class MembershipPlanCreate(BaseModel):
             self.included_minutes = int((self.included_hours * Decimal(60)).to_integral_value())
         if self.included_minutes is not None and self.included_minutes <= 0:
             raise ValueError("included_minutes must be positive.")
+        if self.grace_minutes is None and self.grace_hours is not None:
+            self.grace_minutes = int((self.grace_hours * Decimal(60)).to_integral_value())
+        if self.grace_minutes is None:
+            self.grace_minutes = 0
+        if self.grace_minutes < 0:
+            raise ValueError("grace_minutes cannot be negative.")
         return self
 
 
@@ -38,6 +46,8 @@ class MembershipPlanUpdate(BaseModel):
     validity_days: Optional[int] = Field(default=None, gt=0, le=3650)
     included_hours: Optional[Decimal] = Field(default=None, gt=0)
     included_minutes: Optional[int] = Field(default=None, gt=0)
+    grace_hours: Optional[Decimal] = Field(default=None, ge=0)
+    grace_minutes: Optional[int] = Field(default=None, ge=0)
     additional_hour_rate: Optional[Decimal] = Field(default=None, ge=0)
     description: Optional[str] = Field(default=None, max_length=1000)
     is_active: Optional[bool] = None
@@ -45,6 +55,14 @@ class MembershipPlanUpdate(BaseModel):
     terms: Optional[str] = Field(default=None, max_length=2000)
     display_order: Optional[int] = None
     show_on_website: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def resolve_minutes(self) -> "MembershipPlanUpdate":
+        if self.included_minutes is None and self.included_hours is not None:
+            self.included_minutes = int((self.included_hours * Decimal(60)).to_integral_value())
+        if self.grace_minutes is None and self.grace_hours is not None:
+            self.grace_minutes = int((self.grace_hours * Decimal(60)).to_integral_value())
+        return self
 
 
 class MembershipPlanRead(BaseModel):
@@ -58,6 +76,10 @@ class MembershipPlanRead(BaseModel):
     validity_days: int
     included_minutes: int
     included_hours: Decimal
+    grace_minutes: int = 0
+    grace_hours: Decimal = Decimal("0.00")
+    total_available_minutes: int = 0
+    total_available_hours: Decimal = Decimal("0.00")
     additional_hour_rate: Decimal
     is_active: bool
     description: Optional[str] = None
@@ -101,6 +123,11 @@ class MembershipTransactionRead(BaseModel):
     seconds_delta: int = 0
     balance_before_seconds: int = 0
     balance_after_seconds: int = 0
+    balance_category: Literal["ACTUAL", "GRACE"] = "ACTUAL"
+    actual_seconds_delta: int = 0
+    grace_seconds_delta: int = 0
+    grace_balance_before_seconds: int = 0
+    grace_balance_after_seconds: int = 0
     duration_display: Optional[str] = None
     notes: Optional[str] = None
     created_by: Optional[uuid.UUID] = None
@@ -126,6 +153,17 @@ class CustomerMembershipRead(BaseModel):
     reserved_seconds: int = 0
     consumed_seconds: int = 0
     remaining_seconds: int = 0
+    grace_total_minutes: int = 0
+    grace_consumed_minutes: int = 0
+    grace_remaining_minutes: int = 0
+    grace_total_seconds: int = 0
+    grace_consumed_seconds: int = 0
+    grace_remaining_seconds: int = 0
+    grace_remaining_hours_display: str = "0m"
+    total_available_minutes: int = 0
+    total_available_seconds: int = 0
+    total_remaining_seconds: int = 0
+    total_remaining_hours_display: str = "0m"
     consumed_minutes_decimal: Decimal = Decimal("0.00")
     remaining_minutes_decimal: Decimal = Decimal("0.00")
     remaining_hours_display: str

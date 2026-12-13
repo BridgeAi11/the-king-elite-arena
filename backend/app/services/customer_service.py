@@ -543,6 +543,14 @@ class CustomerService:
                     consumed_seconds=m.consumed_seconds,
                     remaining_seconds=m.remaining_seconds,
                     remaining_hours_display=format_seconds_display(m.remaining_seconds),
+                    grace_total_seconds=m.grace_total_seconds or 0,
+                    grace_consumed_seconds=m.grace_consumed_seconds or 0,
+                    grace_remaining_seconds=m.grace_remaining_seconds or 0,
+                    grace_remaining_hours_display=format_seconds_display(m.grace_remaining_seconds or 0),
+                    total_remaining_seconds=m.remaining_seconds + (m.grace_remaining_seconds or 0),
+                    total_remaining_hours_display=format_seconds_display(
+                        m.remaining_seconds + (m.grace_remaining_seconds or 0)
+                    ),
                     start_date=m.start_date,
                     expiry_date=m.expiry_date,
                     status=m.status,

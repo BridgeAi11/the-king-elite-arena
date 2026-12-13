@@ -25,6 +25,8 @@ export interface PlayingSession {
   membership_remaining_seconds?: number | null;
   membership_remaining_display?: string | null;
   membership_deducted_seconds?: number | null;
+  membership_actual_deducted_seconds?: number | null;
+  membership_grace_deducted_seconds?: number | null;
   sport_id: string;
   sport_name: string;
   check_in_at: string;

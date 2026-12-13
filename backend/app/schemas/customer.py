@@ -106,6 +106,12 @@ class CustomerMembershipSummaryItem(BaseModel):
     consumed_seconds: int = 0
     remaining_seconds: int = 0
     remaining_hours_display: str = ""
+    grace_total_seconds: int = 0
+    grace_consumed_seconds: int = 0
+    grace_remaining_seconds: int = 0
+    grace_remaining_hours_display: str = "0m"
+    total_remaining_seconds: int = 0
+    total_remaining_hours_display: str = ""
     start_date: date
     expiry_date: date
     status: str

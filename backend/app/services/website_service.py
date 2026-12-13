@@ -189,6 +189,14 @@ class WebsiteService:
         hours = (Decimal(plan.included_minutes) / Decimal(60)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
+        grace_mins = int(plan.grace_minutes or 0)
+        grace_hours = (Decimal(grace_mins) / Decimal(60)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        total_mins = plan.included_minutes + grace_mins
+        total_hours = (Decimal(total_mins) / Decimal(60)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         return PublicMembershipPlanRead(
             id=plan.id,
             name=plan.name,
@@ -199,6 +207,10 @@ class WebsiteService:
             validity_days=plan.validity_days,
             included_minutes=plan.included_minutes,
             included_hours=hours,
+            grace_minutes=grace_mins,
+            grace_hours=grace_hours,
+            total_available_minutes=total_mins,
+            total_available_hours=total_hours,
             additional_hour_rate=plan.additional_hour_rate,
             description=plan.description,
             benefits=plan.benefits or [],

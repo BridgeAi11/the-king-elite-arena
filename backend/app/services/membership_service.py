@@ -45,7 +45,15 @@ class MembershipService:
         self.audit = AuditRepository(db)
 
     def _to_plan_read(self, plan: MembershipPlan) -> MembershipPlanRead:
-        hours = (Decimal(plan.included_minutes) / Decimal(60)).quantize(
+        actual_hours = (Decimal(plan.included_minutes) / Decimal(60)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        grace_mins = int(plan.grace_minutes or 0)
+        grace_hours = (Decimal(grace_mins) / Decimal(60)).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        total_mins = plan.included_minutes + grace_mins
+        total_hours = (Decimal(total_mins) / Decimal(60)).quantize(
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         return MembershipPlanRead(
@@ -56,7 +64,11 @@ class MembershipService:
             price=plan.price,
             validity_days=plan.validity_days,
             included_minutes=plan.included_minutes,
-            included_hours=hours,
+            included_hours=actual_hours,
+            grace_minutes=grace_mins,
+            grace_hours=grace_hours,
+            total_available_minutes=total_mins,
+            total_available_hours=total_hours,
             additional_hour_rate=plan.additional_hour_rate,
             is_active=plan.is_active,
             description=plan.description,
@@ -72,7 +84,11 @@ class MembershipService:
         if membership.status == "ACTIVE" and today_ist > membership.expiry_date:
             membership.status = "EXPIRED"
             return True
-        if membership.status == "ACTIVE" and membership.remaining_seconds == 0:
+        if (
+            membership.status == "ACTIVE"
+            and membership.remaining_seconds == 0
+            and (membership.grace_remaining_seconds or 0) == 0
+        ):
             membership.status = "EXHAUSTED"
             return True
         return False
@@ -83,7 +99,15 @@ class MembershipService:
         txs = []
         if include_transactions:
             for t in m.transactions:
-                sec_delta = t.seconds_delta if (t.seconds_delta or t.minutes_delta == 0) else t.minutes_delta * 60
+                is_grace_tx = t.transaction_type in ("CREDIT_GRACE", "DEDUCT_GRACE")
+                if is_grace_tx:
+                    sec_delta = t.grace_seconds_delta if t.grace_seconds_delta != 0 else t.seconds_delta
+                else:
+                    sec_delta = (
+                        t.seconds_delta
+                        if (t.seconds_delta or t.minutes_delta == 0)
+                        else t.minutes_delta * 60
+                    )
                 txs.append(
                     MembershipTransactionRead(
                         id=t.id,
@@ -96,6 +120,11 @@ class MembershipService:
                         seconds_delta=sec_delta,
                         balance_before_seconds=t.balance_before_seconds,
                         balance_after_seconds=t.balance_after_seconds,
+                        balance_category="GRACE" if is_grace_tx else "ACTUAL",
+                        actual_seconds_delta=t.actual_seconds_delta,
+                        grace_seconds_delta=t.grace_seconds_delta,
+                        grace_balance_before_seconds=t.grace_balance_before_seconds,
+                        grace_balance_after_seconds=t.grace_balance_after_seconds,
                         duration_display=_format_delta_seconds_display(sec_delta),
                         notes=t.notes,
                         created_by=t.created_by,
@@ -104,6 +133,15 @@ class MembershipService:
                 )
         rem_secs = m.remaining_seconds
         con_secs = m.consumed_seconds
+        grace_total_mins = int(m.grace_total_minutes or 0)
+        grace_con_mins = int(m.grace_consumed_minutes or 0)
+        grace_rem_mins = int(m.grace_remaining_minutes or 0)
+        grace_total_secs = int(m.grace_total_seconds or 0)
+        grace_con_secs = int(m.grace_consumed_seconds or 0)
+        grace_rem_secs = int(m.grace_remaining_seconds or 0)
+        total_avail_mins = m.total_minutes + grace_total_mins
+        total_avail_secs = m.total_seconds + grace_total_secs
+        total_rem_secs = rem_secs + grace_rem_secs
         return CustomerMembershipRead(
             id=m.id,
             customer_id=m.customer_id,
@@ -123,6 +161,17 @@ class MembershipService:
             reserved_seconds=m.reserved_seconds,
             consumed_seconds=con_secs,
             remaining_seconds=rem_secs,
+            grace_total_minutes=grace_total_mins,
+            grace_consumed_minutes=grace_con_mins,
+            grace_remaining_minutes=grace_rem_mins,
+            grace_total_seconds=grace_total_secs,
+            grace_consumed_seconds=grace_con_secs,
+            grace_remaining_seconds=grace_rem_secs,
+            grace_remaining_hours_display=_format_seconds_display(grace_rem_secs),
+            total_available_minutes=total_avail_mins,
+            total_available_seconds=total_avail_secs,
+            total_remaining_seconds=total_rem_secs,
+            total_remaining_hours_display=_format_seconds_display(total_rem_secs),
             consumed_minutes_decimal=(Decimal(con_secs) / Decimal(60)).quantize(
                 Decimal("0.01"), rounding=ROUND_HALF_UP
             ),
@@ -183,6 +232,7 @@ class MembershipService:
             price=payload.price,
             validity_days=payload.validity_days,
             included_minutes=payload.included_minutes,
+            grace_minutes=payload.grace_minutes or 0,
             additional_hour_rate=payload.additional_hour_rate,
             description=payload.description.strip() if payload.description else None,
             is_active=payload.is_active,
@@ -247,6 +297,12 @@ class MembershipService:
         elif payload.included_hours is not None:
             plan.included_minutes = int((payload.included_hours * Decimal(60)).to_integral_value())
             changes["included_minutes"] = plan.included_minutes
+        if payload.grace_minutes is not None:
+            plan.grace_minutes = payload.grace_minutes
+            changes["grace_minutes"] = payload.grace_minutes
+        elif payload.grace_hours is not None:
+            plan.grace_minutes = int((payload.grace_hours * Decimal(60)).to_integral_value())
+            changes["grace_minutes"] = plan.grace_minutes
         if payload.additional_hour_rate is not None:
             plan.additional_hour_rate = payload.additional_hour_rate
             changes["additional_hour_rate"] = str(payload.additional_hour_rate)
@@ -350,6 +406,8 @@ class MembershipService:
         payment_status = "PAID" if is_paid else "PENDING"
 
         total_secs = plan.included_minutes * 60
+        grace_mins = int(plan.grace_minutes or 0)
+        grace_secs = grace_mins * 60
         membership = CustomerMembership(
             customer_id=customer.id,
             plan_id=plan.id,
@@ -364,6 +422,12 @@ class MembershipService:
             reserved_seconds=0,
             consumed_seconds=0,
             remaining_seconds=total_secs,
+            grace_total_minutes=grace_mins,
+            grace_consumed_minutes=0,
+            grace_remaining_minutes=grace_mins,
+            grace_total_seconds=grace_secs,
+            grace_consumed_seconds=0,
+            grace_remaining_seconds=grace_secs,
             purchase_date=now_utc,
             start_date=start_date,
             expiry_date=expiry_date,
@@ -386,11 +450,35 @@ class MembershipService:
                     seconds_delta=total_secs,
                     balance_before_seconds=0,
                     balance_after_seconds=total_secs,
-                    notes=f"Initial purchase of {plan.name} ({plan.included_minutes}m / {total_secs}s)",
+                    actual_seconds_delta=total_secs,
+                    grace_seconds_delta=0,
+                    grace_balance_before_seconds=0,
+                    grace_balance_after_seconds=0,
+                    notes=f"Initial actual purchased hours for {plan.name} ({plan.included_minutes}m / {total_secs}s)",
                     created_by=actor.id,
                     created_at=now_utc,
                 )
             )
+            if grace_secs > 0:
+                self.db.add(
+                    MembershipTransaction(
+                        customer_membership_id=membership.id,
+                        transaction_type="CREDIT_GRACE",
+                        minutes_delta=0,
+                        balance_before_minutes=plan.included_minutes,
+                        balance_after_minutes=plan.included_minutes,
+                        seconds_delta=grace_secs,
+                        balance_before_seconds=total_secs,
+                        balance_after_seconds=total_secs,
+                        actual_seconds_delta=0,
+                        grace_seconds_delta=grace_secs,
+                        grace_balance_before_seconds=0,
+                        grace_balance_after_seconds=grace_secs,
+                        notes=f"Additional complimentary grace hours for {plan.name} ({grace_mins}m / {grace_secs}s)",
+                        created_by=actor.id,
+                        created_at=now_utc,
+                    )
+                )
 
         if payload.collect_payment:
             cleaned_upi_ref = (
@@ -478,7 +566,9 @@ class MembershipService:
                         "plan_name": plan.name,
                         "sport_name": sport.name,
                         "membership_expiry": membership.expiry_date.isoformat(),
-                        "remaining_hours": _format_minutes_display(membership.remaining_minutes),
+                        "remaining_hours": _format_seconds_display(
+                            membership.remaining_seconds + (membership.grace_remaining_seconds or 0)
+                        ),
                     },
                     idempotency_prefix=f"membership_purchase:{membership.id}",
                     customer_membership_id=membership.id,
@@ -613,7 +703,9 @@ class MembershipService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Membership is expired and cannot be used.",
             )
-        if membership.status == "EXHAUSTED" or membership.remaining_seconds <= 0:
+        if membership.status == "EXHAUSTED" or (
+            membership.remaining_seconds + (membership.grace_remaining_seconds or 0)
+        ) <= 0:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Membership balance is exhausted.",
@@ -655,37 +747,39 @@ class MembershipService:
         if actual_active_seconds <= 0:
             return 0, 0
 
-        before_secs = membership.remaining_seconds
-        before_mins = membership.remaining_minutes
-        deducted_secs = min(int(actual_active_seconds), before_secs)
-        uncovered_secs = max(0, int(actual_active_seconds) - deducted_secs)
+        remaining_to_cover = int(actual_active_seconds)
+        actual_before_secs = membership.remaining_seconds
+        actual_before_mins = membership.remaining_minutes
+        actual_deducted_secs = min(remaining_to_cover, actual_before_secs)
+        leftover_secs = remaining_to_cover - actual_deducted_secs
 
-        if deducted_secs > 0:
-            membership.consumed_seconds += deducted_secs
-            membership.remaining_seconds = before_secs - deducted_secs
+        if actual_deducted_secs > 0:
+            membership.consumed_seconds += actual_deducted_secs
+            membership.remaining_seconds = actual_before_secs - actual_deducted_secs
             membership.remaining_minutes = membership.remaining_seconds // 60
             membership.consumed_minutes = max(
                 0,
                 membership.total_minutes - membership.remaining_minutes - membership.reserved_minutes,
             )
-            if membership.remaining_seconds == 0:
-                membership.status = "EXHAUSTED"
-
             try:
                 self.db.add(
                     MembershipTransaction(
                         customer_membership_id=membership.id,
                         playing_session_id=playing_session_id,
                         transaction_type="DEDUCT_SESSION",
-                        minutes_delta=membership.remaining_minutes - before_mins,
-                        balance_before_minutes=before_mins,
+                        minutes_delta=membership.remaining_minutes - actual_before_mins,
+                        balance_before_minutes=actual_before_mins,
                         balance_after_minutes=membership.remaining_minutes,
-                        seconds_delta=-deducted_secs,
-                        balance_before_seconds=before_secs,
+                        seconds_delta=-actual_deducted_secs,
+                        balance_before_seconds=actual_before_secs,
                         balance_after_seconds=membership.remaining_seconds,
+                        actual_seconds_delta=-actual_deducted_secs,
+                        grace_seconds_delta=0,
+                        grace_balance_before_seconds=membership.grace_remaining_seconds,
+                        grace_balance_after_seconds=membership.grace_remaining_seconds,
                         notes=(
-                            f"Actual active playing time deducted: "
-                            f"{_format_delta_seconds_display(-deducted_secs).lstrip('-')} ({deducted_secs}s)"
+                            f"Actual purchased hours deducted: "
+                            f"{_format_delta_seconds_display(-actual_deducted_secs).lstrip('-')} ({actual_deducted_secs}s)"
                         ),
                         created_by=actor.id,
                     )
@@ -697,4 +791,49 @@ class MembershipService:
                     detail="Duplicate session deduction prevented.",
                 ) from exc
 
-        return deducted_secs, uncovered_secs
+        grace_before_secs = int(membership.grace_remaining_seconds or 0)
+        grace_deducted_secs = min(leftover_secs, grace_before_secs) if leftover_secs > 0 else 0
+        uncovered_secs = max(0, leftover_secs - grace_deducted_secs)
+
+        if grace_deducted_secs > 0:
+            membership.grace_consumed_seconds += grace_deducted_secs
+            membership.grace_remaining_seconds = grace_before_secs - grace_deducted_secs
+            membership.grace_remaining_minutes = membership.grace_remaining_seconds // 60
+            membership.grace_consumed_minutes = max(
+                0,
+                membership.grace_total_minutes - membership.grace_remaining_minutes,
+            )
+            try:
+                self.db.add(
+                    MembershipTransaction(
+                        customer_membership_id=membership.id,
+                        playing_session_id=playing_session_id,
+                        transaction_type="DEDUCT_GRACE",
+                        minutes_delta=0,
+                        balance_before_minutes=membership.remaining_minutes,
+                        balance_after_minutes=membership.remaining_minutes,
+                        seconds_delta=-grace_deducted_secs,
+                        balance_before_seconds=membership.remaining_seconds,
+                        balance_after_seconds=membership.remaining_seconds,
+                        actual_seconds_delta=0,
+                        grace_seconds_delta=-grace_deducted_secs,
+                        grace_balance_before_seconds=grace_before_secs,
+                        grace_balance_after_seconds=membership.grace_remaining_seconds,
+                        notes=(
+                            f"Complimentary grace hours deducted (actual balance exhausted): "
+                            f"{_format_delta_seconds_display(-grace_deducted_secs).lstrip('-')} ({grace_deducted_secs}s)"
+                        ),
+                        created_by=actor.id,
+                    )
+                )
+                self.db.flush()
+            except IntegrityError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Duplicate grace deduction prevented.",
+                ) from exc
+
+        if membership.remaining_seconds == 0 and (membership.grace_remaining_seconds or 0) == 0:
+            membership.status = "EXHAUSTED"
+
+        return actual_deducted_secs + grace_deducted_secs, uncovered_secs

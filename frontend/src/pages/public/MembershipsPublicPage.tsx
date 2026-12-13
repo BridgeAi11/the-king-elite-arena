@@ -123,7 +123,7 @@ export function MembershipsPublicPage() {
                         {formatCurrency(plan.price)}
                       </span>
                       <span className="text-xs font-semibold text-[#4B5563]">
-                        / {Number(plan.included_hours)} Hours Included
+                        / {Number(plan.total_available_hours ?? plan.included_hours)} Total Hours
                       </span>
                     </div>
 
@@ -132,9 +132,21 @@ export function MembershipsPublicPage() {
                         Validity: <strong className="text-[#171717]">{plan.validity_days} Days</strong>
                       </p>
                       <p>
-                        Playing Time:{" "}
+                        Actual Membership Hours:{" "}
                         <strong className="text-[#171717]">
                           {Number(plan.included_hours)} Hours
+                        </strong>
+                      </p>
+                      <p>
+                        Grace Hours:{" "}
+                        <strong className="text-[#E52424]">
+                          +{Number(plan.grace_hours ?? 0)} Hours
+                        </strong>
+                      </p>
+                      <p>
+                        Total Available Hours:{" "}
+                        <strong className="text-[#171717]">
+                          {Number(plan.total_available_hours ?? plan.included_hours)} Hours
                         </strong>
                       </p>
                     </div>
